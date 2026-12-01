@@ -278,19 +278,78 @@ class ShortcutTests(CLITestCase):
         result = self.cli()
         self.assertExit(result, 0)  # warnings alone exit 0
         out = result.stdout
-        self.assertIn("SUPER + W runs 'waypaper', which isn't installed", out)
-        self.assertIn("(~/.config/hypr/bindings.lua:1)", out)
+        self.assertIn("SUPER + W runs 'waypaper', which isn't installed\n"
+                      "  SUPER + W  Wallpaper\n"
+                      "      match: ~/.config/hypr/bindings.lua:1", out)
         for name in ("nvim", "btop", "TERMINAL", "kate", "grim", "wl-copy", "lazydocker"):
             self.assertNotIn(f"'{name}'", out)
         self.assertIn("2 commands checked, 3 left undecided", out)
 
-    def test_missing_command_without_hyprland_is_flagged_as_unconfirmed(self):
-        self.config("bindings.lua", 'o.bind("SUPER + W", "Wallpaper", "waypaper")\n')
+    def test_offline_missing_program_is_a_file_reference_with_unknown_status(self):
+        # Follow-up (3): without Hyprland, a stale file is only a reference, not a broken shortcut.
+        self.config("bindings.lua", 'o.bind("SUPER + E", "Files", "thunar")\n')
+        self.config("old.lua", 'o.bind("SUPER + E", "Files", "obsolete-app --new")\n')
+        self.program("thunar")
         self.fail_hyprland(rc=1, out="HYPRLAND_INSTANCE_SIGNATURE not set!\n")
+        result = self.cli()
+        self.assertExit(result, 3)
+        out = result.stdout
+        self.assertIn("ℹ INFO   'obsolete-app' isn't installed, and a shortcut definition refers to it\n"
+                      "  SUPER + E  Files  (~/.config/hypr/old.lua:1)\n"
+                      "  Active status unknown: Hyprland wasn't reachable, so this may be an unused "
+                      "or stale file.\n"
+                      "  next: Run dotdoctor inside your Hyprland session", out)
+        self.assertNotIn("WARN", out)
+        self.assertNotIn("Install", out)
+        self.assertNotIn("which isn't installed", out)
+        self.assertIn("◐ Shortcut commands       partly checked: 2 commands checked; references "
+                      "found in files only, active status unknown", out)
+
+    def test_live_exec_command_wins_over_a_stale_definition(self):
+        # Follow-up (1): Hyprland runs thunar; a stale file with the same keys and description
+        # still says obsolete-app. Judge what Hyprland reports, not the file.
+        self.program("thunar")
+        self.config("hyprland.conf", "bindd = SUPER, E, Files, exec, thunar\n")
+        self.config("old.conf", "bindd = SUPER, E, Files, exec, obsolete-app\n")
+        self.set_binds([bind("E", desc="Files", dispatcher="exec", arg="thunar")])
+        result = self.cli()
+        self.assertExit(result, 0)
+        out = result.stdout
+        self.assertNotIn("obsolete-app", out)
+        self.assertNotIn("WARN", out)
+        self.assertNotIn("ambiguous", out)
+        self.assertIn("✔ Shortcut commands       1 command checked\n", out)
+
+        # Same, with only the stale file left: still judged by the live command.
+        (self.hypr / "hyprland.conf").unlink()
         out = self.cli().stdout
-        self.assertIn("'waypaper', which isn't installed", out)
-        self.assertIn("couldn't ask Hyprland whether this binding is active", out)
-        self.assertIn("◐ Shortcut commands", out)
+        self.assertNotIn("obsolete-app", out)
+        self.assertIn("1 command checked", out)
+
+    def test_live_exec_missing_program_without_any_source_file(self):
+        # Follow-up (2): no file defines it, but Hyprland reports it, so it's a real finding.
+        self.set_binds([bind("V", desc="Clipboard", dispatcher="exec", arg="cliphist-picker --menu")])
+        result = self.cli()
+        self.assertExit(result, 0)  # a warning alone exits 0
+        out = result.stdout
+        self.assertIn("▲ WARN   SUPER + V runs 'cliphist-picker', which isn't installed\n"
+                      "  SUPER + V  Clipboard  (exec cliphist-picker --menu)\n"
+                      "      no matching definition found. Try:  grep -rnF -- "
+                      "'cliphist-picker --menu' ~/.config/hypr\n"
+                      "  next: Install the program that provides 'cliphist-picker'", out)
+        self.assertIn("✔ Shortcut commands       1 command checked\n", out)
+
+    def test_live_exec_commands_are_classified_conservatively(self):
+        self.program("kitty")
+        self.set_binds([bind("T", desc="", dispatcher="exec", arg="kitty"),
+                        bind("Y", desc="", dispatcher="execr", arg="$TERMINAL -e btop"),
+                        bind("U", desc="", dispatcher="exec", arg="[float] pavucontrol"),
+                        bind("I", desc="", dispatcher="exec", arg="~/bin/gone-script")])
+        out = self.cli().stdout
+        self.assertIn("SUPER + I runs '~/bin/gone-script', which isn't installed", out)
+        self.assertNotIn("'pavucontrol'", out)
+        self.assertNotIn("'btop'", out)
+        self.assertIn("2 commands checked, 2 left undecided", out)
 
 
     def test_definitions_that_disagree_on_the_command_are_ambiguous_not_missing(self):
@@ -323,7 +382,10 @@ class ShortcutTests(CLITestCase):
         self.config("old.lua", 'o.bind("SUPER + W", "Wallpaper", "waypaper --random")\n')
         self.set_binds([bind("W", desc="Wallpaper")])
         out = self.cli().stdout
-        self.assertIn("▲ WARN   'waypaper' isn't installed, and 2 shortcut definitions run it", out)
+        self.assertIn("▲ WARN   SUPER + W runs 'waypaper', which isn't installed\n"
+                      "  SUPER + W  Wallpaper\n"
+                      "      possible match: ~/.config/hypr/bindings.lua:1\n"
+                      "      possible match: ~/.config/hypr/old.lua:1", out)
         self.assertIn("1 command checked", out)
         self.assertNotIn("ambiguous", out)
 

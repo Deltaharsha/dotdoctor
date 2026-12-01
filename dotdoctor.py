@@ -382,9 +382,12 @@ def match_lines(trigger, action, defs, indent):
         return [f"{indent}{len(found)} possible matches, can't tell which is active:"] + \
                [f"{indent}  {d.where()}" for d in found]
     needle = action.description or action.arg or " + ".join([*trigger.mods, trigger.key])
+    return [f"{indent}no matching definition found. Try:  {grep_step(needle)}"]
+
+def grep_step(needle):
     where = " ".join(shell_path(p) for p in (CONFIG / "hypr", OMARCHY / "default" / "hypr")
                      if p.is_dir()) or "~/.config/hypr"
-    return [f"{indent}no matching definition found. Try:  grep -rnF -- {shlex.quote(needle)} {where}"]
+    return f"grep -rnF -- {shlex.quote(needle)} {where}"
 
 # 1. config errors ---------------------------------------------------------------
 SECTIONS = {"general", "decoration", "animations", "input", "gestures", "misc",
@@ -475,58 +478,94 @@ def classify_command(command):
         return "undecided", exe
     return ("found" if shutil.which(exe) else "missing"), exe
 
+EXEC_DISPATCHERS = ("exec", "execr")
+
 def check_shortcut_commands(ctx):
     defs, nfiles, problems = ctx["defs"], ctx["def_files"], ctx["def_problems"]
-    if not nfiles and not problems:
-        raise Unavailable("unavailable", f"no config files found in {tilde(CONFIG / 'hypr')} "
-                          f"or {tilde(OMARCHY / 'default' / 'hypr')}")
     live = ctx.get("live")
-    if live is None:  # can't tell what's bound: judge each definition on its own
-        cases = [(None, [d]) for d in defs if d.command]
-    else:  # judge each live binding by every definition that could have supplied it
-        cases, seen = [], set()
-        for row in live:
-            trigger = trigger_of(row)
-            candidates = matching_definitions(trigger, action_of(row), defs)
-            ids = tuple(id(d) for d in candidates)
-            if any(d.command for d in candidates) and ids not in seen:
-                seen.add(ids)
-                cases.append((trigger, candidates))
+    if live is None:
+        if not nfiles and not problems:
+            raise Unavailable("unavailable", f"no config files found in {tilde(CONFIG / 'hypr')} "
+                              f"or {tilde(OMARCHY / 'default' / 'hypr')}")
+        return offline_commands(defs, problems)
 
-    missing, counts = {}, Counter()
-    for trigger, candidates in cases:
-        verdicts = [classify_command(d.command) if d.command else ("undecided", "")
-                    for d in candidates]
-        if len(set(verdicts)) > 1:
-            # Same keys and description, different commands: which one is live is unknown,
-            # so don't call anything missing. Say so if one of them would be.
-            counts["ambiguous"] += 1
-            if any(v == "missing" for v, _ in verdicts):
-                ambiguous_note(trigger, candidates, verdicts)
+    missing, counts, seen = {}, Counter(), set()
+    for row in live:
+        trigger, action = trigger_of(row), action_of(row)
+        candidates = matching_definitions(trigger, action, defs)
+        if row["dispatcher"] in EXEC_DISPATCHERS:
+            # Hyprland reports the command it will run. Files only suggest where it came from,
+            # and only a definition with that same command can be its source.
+            verdict, exe = classify_command(row["arg"])
+            sources = [d for d in candidates if d.command and norm(d.command) == norm(row["arg"])]
+        elif row["dispatcher"] == LUA:
+            # Lua hides the command, so the matching definitions are the only evidence.
+            ids = tuple(id(d) for d in candidates)
+            if not any(d.command for d in candidates) or ids in seen:
+                continue
+            seen.add(ids)
+            verdicts = [classify_command(d.command) if d.command else ("undecided", "")
+                        for d in candidates]
+            if len(set(verdicts)) > 1:
+                # Same keys and description, different commands: which one is live is unknown,
+                # so don't call anything missing. Say so if one of them would be.
+                counts["ambiguous"] += 1
+                if any(v == "missing" for v, _ in verdicts):
+                    ambiguous_note(trigger, candidates, verdicts)
+                continue
+            (verdict, exe), sources = verdicts[0], candidates
+        else:
             continue
-        verdict, exe = verdicts[0]
         counts[verdict] += 1
         if verdict == "missing":
-            group = missing.setdefault(exe, [])
-            group += [d for d in candidates if d not in group]
-    for exe, ds in missing.items():
-        title = (f"{ds[0].keys} runs '{exe}', which isn't installed" if len(ds) == 1 else
-                 f"'{exe}' isn't installed, and {len(ds)} shortcut definitions run it")
-        detail = "\n".join(f"  {d.keys}  {d.description}  ({d.where()})" for d in ds)
-        if live is None:
-            detail += "\n  (couldn't ask Hyprland whether this binding is active)"
-        add("warn", title, detail,
+            missing.setdefault(exe, []).append((trigger, action, sources))
+
+    for exe, uses in missing.items():
+        title = (f"{trigger_label(uses[0][0])} runs '{exe}', which isn't installed" if len(uses) == 1
+                 else f"'{exe}' isn't installed, and {len(uses)} live shortcuts run it")
+        lines = []
+        for trigger, action, sources in uses:
+            lines.append(f"  {trigger_label(trigger)}  {action_label(action)}")
+            label = "match" if len(sources) == 1 else "possible match"
+            lines += [f"      {label}: {d.where()}" for d in sources]
+            if not sources:
+                lines.append("      no matching definition found. Try:  "
+                             + grep_step(action.arg if action.arg is not None else action.description))
+        add("warn", title, "\n".join(lines),
             f"Install the program that provides '{exe}', or change the shortcut.")
+    note = commands_note(counts)
+    if problems:
+        return "partial", note + "; " + unreadable(problems)
+    return "done", note
+
+def offline_commands(defs, problems):
+    """Without Hyprland, all we have is what the files say, not what's bound."""
+    missing, counts = {}, Counter()
+    for d in defs:
+        if d.command:
+            verdict, exe = classify_command(d.command)
+            counts[verdict] += 1
+            if verdict == "missing":
+                missing.setdefault(exe, []).append(d)
+    for exe, ds in missing.items():
+        refs = "a shortcut definition refers" if len(ds) == 1 else f"{len(ds)} shortcut definitions refer"
+        detail = "\n".join(f"  {d.keys}  {d.description}  ({d.where()})" for d in ds)
+        detail += ("\n  Active status unknown: Hyprland wasn't reachable, so this may be an "
+                   "unused or stale file.")
+        add("info", f"'{exe}' isn't installed, and {refs} to it", detail,
+            "Run dotdoctor inside your Hyprland session to see whether this shortcut is active.")
+    note = commands_note(counts) + "; references found in files only, active status unknown"
+    if problems:
+        note += "; " + unreadable(problems)
+    return "partial", note
+
+def commands_note(counts):
     note = f"{plural(counts['found'] + counts['missing'], 'command')} checked"
     if counts["undecided"]:
         note += f", {counts['undecided']} left undecided (shell syntax, variables or wrappers)"
     if counts["ambiguous"]:
         note += f", {counts['ambiguous']} ambiguous (matching definitions run different commands)"
-    if problems:
-        return "partial", note + "; " + unreadable(problems)
-    if live is None:
-        return "partial", note + "; couldn't tell which definitions are active without Hyprland"
-    return "done", note
+    return note
 
 def ambiguous_note(trigger, candidates, verdicts):
     words = {"found": "installed", "missing": "NOT installed", "undecided": "can't tell"}

@@ -57,7 +57,7 @@ Every scan ends with a **Coverage** section listing each check as completed (✔
 |---|---|---|
 | Hyprland config errors | `hyprctl configerrors` | What Hyprland itself reports. Lua tracebacks are grouped into one error. |
 | Live shortcuts | `hyprctl binds -j` | Every registered binding. Lists shortcuts that run several actions, in firing order, with candidate source lines. |
-| Shortcut commands | Your config files | Literal commands in supported bind syntax (below). Reports a program only if it's missing from `PATH`, the binding is live, and every matching definition agrees on it. |
+| Shortcut commands | Live bindings, then config files | The command Hyprland reports for `exec`/`execr` bindings. For Lua bindings, which hide their command, the literal commands in matching definitions. |
 | Broken symlinks | `~/.config`, 4 levels | Ignores lock and runtime links that apps leave dangling on purpose. |
 | Backup files | `~/.config`, 3 levels | `.bak`, `.backup`, `.orig` and `~` files, once there are 3 or more. |
 
@@ -81,7 +81,11 @@ Keys or descriptions built with Lua expressions (`"SUPER + " .. key`), calls spl
 
 Only plain commands are judged: a program name or an absolute or `~/` path, then arguments. Anything with shell syntax (`$VAR`, pipes, `;`, `&&`, subshells), environment assignments (`FOO=1 app`), shell builtins or relative paths is left **undecided** and counted in the coverage line, never reported as missing. For a wrapper such as `uwsm-app -- app`, only the wrapper is checked.
 
-If several definitions match one live binding (same keys and description) but run different commands, dotdoctor can't tell which one Hyprland loaded. It counts the binding as **ambiguous** and doesn't report a missing program. If one of the candidates would run a missing program, it adds a note listing every candidate, so you can check which file is really loaded.
+Where the command comes from:
+
+- **`exec` and `execr` bindings:** Hyprland reports the command it will run, so dotdoctor judges that, even if no config file defines it. Files are only used to suggest a source line, and only a definition with the same command counts. A stale file with the same keys and description but a different command is ignored.
+- **Lua bindings (Hyprland 0.56):** Hyprland hides the command, so dotdoctor uses the literal command in the matching definitions. If several definitions match one live binding (same keys and description) but run different commands, it can't tell which one Hyprland loaded. It counts the binding as **ambiguous** and doesn't report a missing program. If one of the candidates would run a missing program, it adds a note listing every candidate, so you can check which file is really loaded.
+- **Without Hyprland:** only the files are available. A missing program is reported as a note saying that a file refers to it and that its active status is unknown, with no advice to install it, because the file may be unused or stale.
 
 Programs are looked up on the `PATH` dotdoctor runs with, which can differ from Hyprland's.
 
