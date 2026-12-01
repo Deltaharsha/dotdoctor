@@ -114,7 +114,7 @@ class ScanTests(CLITestCase):
         self.assertIn("SUPER + E runs 2 actions, in this order", out)
         self.assertIn("match: ~/.config/hypr/bindings.lua:2", out)
         self.assertIn("(Omarchy default)", out)
-        self.assertIn("SUPER + SHIFT + W runs 'waypaper', which isn't installed", out)
+        self.assertIn("SUPER + SHIFT + W appears to run 'waypaper', which isn't installed", out)
         self.assertIn("1 left undecided", out)
         self.assertIn("All 5 checks completed. Found 1 error, 3 warnings, 3 notes.", out)
 
@@ -278,9 +278,10 @@ class ShortcutTests(CLITestCase):
         result = self.cli()
         self.assertExit(result, 0)  # warnings alone exit 0
         out = result.stdout
-        self.assertIn("SUPER + W runs 'waypaper', which isn't installed\n"
+        self.assertIn("SUPER + W appears to run 'waypaper', which isn't installed\n"
                       "  SUPER + W  Wallpaper\n"
-                      "      match: ~/.config/hypr/bindings.lua:1", out)
+                      "      match: ~/.config/hypr/bindings.lua:1\n"
+                      "      command inferred from config text", out)
         for name in ("nvim", "btop", "TERMINAL", "kate", "grim", "wl-copy", "lazydocker"):
             self.assertNotIn(f"'{name}'", out)
         self.assertIn("2 commands checked, 3 left undecided", out)
@@ -382,12 +383,80 @@ class ShortcutTests(CLITestCase):
         self.config("old.lua", 'o.bind("SUPER + W", "Wallpaper", "waypaper --random")\n')
         self.set_binds([bind("W", desc="Wallpaper")])
         out = self.cli().stdout
-        self.assertIn("▲ WARN   SUPER + W runs 'waypaper', which isn't installed\n"
+        self.assertIn("▲ WARN   SUPER + W appears to run 'waypaper', which isn't installed\n"
                       "  SUPER + W  Wallpaper\n"
                       "      possible match: ~/.config/hypr/bindings.lua:1\n"
-                      "      possible match: ~/.config/hypr/old.lua:1", out)
+                      "      possible match: ~/.config/hypr/old.lua:1\n"
+                      "      command inferred from config text", out)
         self.assertIn("1 command checked", out)
         self.assertNotIn("ambiguous", out)
+
+
+    def test_shared_description_never_overrides_a_different_observable_command(self):
+        # Reproduced case 1: live `exec thunar` labelled "Files", and a stale classic line with
+        # the same keys and description that runs obsolete-app. The stale file must never be
+        # named as the source, in the overlap note, in --compare or in command diagnostics.
+        self.program("thunar")
+        self.program("nautilus")
+        self.config("hyprland.conf", "bindd = SUPER, E, File manager, exec, nautilus\n"
+                                     "bindd = SUPER, E, Files, exec, thunar\n")
+        self.config("old.conf", "bindd = SUPER, E, Files, exec, obsolete-app\n")
+        nautilus = bind("E", desc="File manager", dispatcher="exec", arg="nautilus")
+        thunar = bind("E", desc="Files", dispatcher="exec", arg="thunar")
+        self.set_binds([nautilus])
+        self.assertExit(self.cli("--snapshot", "before.json"), 0)
+        self.set_binds([nautilus, thunar])
+
+        scan = self.cli()
+        self.assertExit(scan, 0)
+        self.assertIn("SUPER + E runs 2 actions, in this order\n"
+                      "  1. File manager  (exec nautilus)\n"
+                      "       match: ~/.config/hypr/hyprland.conf:1\n"
+                      "  2. Files  (exec thunar)\n"
+                      "       match: ~/.config/hypr/hyprland.conf:2\n", scan.stdout)
+        compare = self.cli("--compare", "before.json")
+        self.assertExit(compare, 1)
+        self.assertIn("2. Files  (exec thunar)   ← added\n"
+                      "               match: ~/.config/hypr/hyprland.conf:2\n", compare.stdout)
+        for out in (scan.stdout, compare.stdout):
+            self.assertNotIn("old.conf", out)
+            self.assertNotIn("obsolete-app", out)
+            self.assertNotIn("possible matches", out)
+
+        # With only the stale line left, nothing matches: point at the command, not the file.
+        (self.hypr / "hyprland.conf").write_text("bindd = SUPER, E, File manager, exec, nautilus\n")
+        scan = self.cli().stdout
+        self.assertIn("  2. Files  (exec thunar)\n"
+                      "       no matching definition found. Try:  grep -rnF -- thunar ~/.config/hypr\n",
+                      scan)
+        self.assertNotIn("old.conf", scan)
+        self.assertNotIn("WARN", scan)
+
+    def test_opaque_lua_actions_ignore_classic_lines_and_qualify_inferred_commands(self):
+        # Reproduced case 2: a live Lua "Files" binding. A stale classic line with the same keys
+        # and description can't have produced it, so it must not be matched, judged or blamed.
+        self.program("thunar")
+        self.config("bindings.lua", 'o.bind("SUPER + E", "Files", "thunar")\n'
+                                    'o.bind("SUPER + W", "Wallpaper", "waypaper")\n')
+        self.config("old.conf", "bindd = SUPER, E, Files, exec, obsolete-app\n")
+        self.set_binds([bind("E", desc="Files"), bind("E", desc="Thunar again"),
+                        bind("W", desc="Wallpaper")])
+        result = self.cli()
+        self.assertExit(result, 0)
+        out = result.stdout
+        self.assertIn("  1. Files\n       match: ~/.config/hypr/bindings.lua:1\n", out)
+        self.assertNotIn("old.conf", out)
+        self.assertNotIn("obsolete-app", out)
+        self.assertNotIn("ambiguous", out)
+        # Even a single Lua candidate's command is an inference from text, and says so.
+        self.assertIn("▲ WARN   SUPER + W appears to run 'waypaper', which isn't installed\n"
+                      "  SUPER + W  Wallpaper\n"
+                      "      match: ~/.config/hypr/bindings.lua:2\n"
+                      "      command inferred from config text; Hyprland doesn't report commands "
+                      "for Lua bindings\n"
+                      "  next: If that's the definition Hyprland loaded, install the program that "
+                      "provides 'waypaper', or change the shortcut.", out)
+        self.assertIn("2 commands checked\n", out)
 
 
 class SnapshotTests(CLITestCase):

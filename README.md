@@ -67,7 +67,7 @@ Hyprland runs every binding attached to a key, in order. Sometimes that's delibe
 
 ### Finding the config line
 
-For each action, dotdoctor looks for a definition with the same keys and the same description, or the same dispatcher and argument. It searches `~/.config/hypr` and Omarchy's defaults (`$OMARCHY_PATH/default/hypr`, default `/usr/share/omarchy`). A hit is labelled **match**, because static text can't prove which file supplied the active binding: a file might not be loaded, or a line might sit inside an `if`. Several hits are listed as ambiguous. When there's no hit, you get one `grep` command to start looking.
+For each action, dotdoctor looks for a definition with the same keys that could have produced it. Anything Hyprland reports must agree: for an `exec` binding, a definition with the same description but a different dispatcher or command is never a match. Lua bindings hide their command, so they are matched by description, and only against Lua definitions, because a classic config line can't produce a Lua binding. It searches `~/.config/hypr` and Omarchy's defaults (`$OMARCHY_PATH/default/hypr`, default `/usr/share/omarchy`). A hit is labelled **match**, because static text can't prove which file supplied the active binding: a file might not be loaded, or a line might sit inside an `if`. Several hits are listed as ambiguous. When there's no hit, you get one `grep` command to start looking.
 
 Supported definition syntax:
 

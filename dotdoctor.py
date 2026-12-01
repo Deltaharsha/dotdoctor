@@ -215,6 +215,9 @@ class Definition:
     def where(self):
         return f"{tilde(self.path)}:{self.line}"
 
+    def is_lua(self):
+        return self.path.suffix == ".lua"
+
     def is_omarchy_default(self):
         return OMARCHY in self.path.parents
 
@@ -361,16 +364,24 @@ def norm(s):
 def matching_definitions(trigger, action, defs):
     out = []
     for d in defs:
-        if not same_trigger(d, trigger):
-            continue
-        if action.arg is None:  # Lua: only the description is visible
-            ok = d.description == action.description
-        else:
-            ok = (d.dispatcher == action.dispatcher and norm(d.arg) == norm(action.arg)) or \
-                 (bool(d.description) and d.description == action.description)
-        if ok:
+        if same_trigger(d, trigger) and could_supply(d, action):
             out.append(d)
     return out
+
+def could_supply(d, action):
+    """Could definition d have produced this live action? Anything Hyprland reports must
+    agree: a shared description never outweighs a different dispatcher or command."""
+    if action.arg is None:
+        # Opaque Lua action: a classic config line can't produce one, and the
+        # description is the only thing left to compare.
+        return d.is_lua() and d.description == action.description
+    if d.description and d.description != action.description:
+        return False
+    if not d.is_lua():  # a classic line shows its dispatcher and argument: both must agree
+        return d.dispatcher == action.dispatcher and norm(d.arg) == norm(action.arg)
+    if d.command:  # a Lua line with a literal command runs it through exec
+        return action.dispatcher in EXEC_DISPATCHERS and norm(d.command) == norm(action.arg)
+    return bool(d.description)  # a Lua line with a hidden action: only its description to go on
 
 def match_lines(trigger, action, defs, indent):
     """Where this action's definition might be, or one step to find it."""
@@ -381,7 +392,7 @@ def match_lines(trigger, action, defs, indent):
     if found:
         return [f"{indent}{len(found)} possible matches, can't tell which is active:"] + \
                [f"{indent}  {d.where()}" for d in found]
-    needle = action.description or action.arg or " + ".join([*trigger.mods, trigger.key])
+    needle = action.arg or action.description or " + ".join([*trigger.mods, trigger.key])
     return [f"{indent}no matching definition found. Try:  {grep_step(needle)}"]
 
 def grep_step(needle):
@@ -494,10 +505,9 @@ def check_shortcut_commands(ctx):
         trigger, action = trigger_of(row), action_of(row)
         candidates = matching_definitions(trigger, action, defs)
         if row["dispatcher"] in EXEC_DISPATCHERS:
-            # Hyprland reports the command it will run. Files only suggest where it came from,
-            # and only a definition with that same command can be its source.
+            # Hyprland reports the command it will run. Files only suggest where it came from.
             verdict, exe = classify_command(row["arg"])
-            sources = [d for d in candidates if d.command and norm(d.command) == norm(row["arg"])]
+            sources, inferred = candidates, False
         elif row["dispatcher"] == LUA:
             # Lua hides the command, so the matching definitions are the only evidence.
             ids = tuple(id(d) for d in candidates)
@@ -513,26 +523,36 @@ def check_shortcut_commands(ctx):
                 if any(v == "missing" for v, _ in verdicts):
                     ambiguous_note(trigger, candidates, verdicts)
                 continue
-            (verdict, exe), sources = verdicts[0], candidates
+            (verdict, exe), sources, inferred = verdicts[0], candidates, True
         else:
             continue
         counts[verdict] += 1
         if verdict == "missing":
-            missing.setdefault(exe, []).append((trigger, action, sources))
+            missing.setdefault(exe, []).append((trigger, action, sources, inferred))
 
     for exe, uses in missing.items():
-        title = (f"{trigger_label(uses[0][0])} runs '{exe}', which isn't installed" if len(uses) == 1
-                 else f"'{exe}' isn't installed, and {len(uses)} live shortcuts run it")
+        # A Lua command comes from config text, not from Hyprland: say so, even for one match.
+        certain = not all(inferred for *_, inferred in uses)
+        if len(uses) == 1:
+            verb = "runs" if certain else "appears to run"
+            title = f"{trigger_label(uses[0][0])} {verb} '{exe}', which isn't installed"
+        else:
+            title = f"'{exe}' isn't installed, and {len(uses)} live shortcuts {'' if certain else 'may '}run it"
         lines = []
-        for trigger, action, sources in uses:
+        for trigger, action, sources, inferred in uses:
             lines.append(f"  {trigger_label(trigger)}  {action_label(action)}")
             label = "match" if len(sources) == 1 else "possible match"
             lines += [f"      {label}: {d.where()}" for d in sources]
             if not sources:
                 lines.append("      no matching definition found. Try:  "
                              + grep_step(action.arg if action.arg is not None else action.description))
-        add("warn", title, "\n".join(lines),
-            f"Install the program that provides '{exe}', or change the shortcut.")
+            if inferred:
+                lines.append("      command inferred from config text; Hyprland doesn't report "
+                             "commands for Lua bindings")
+        fix = (f"Install the program that provides '{exe}', or change the shortcut." if certain else
+               f"If that's the definition Hyprland loaded, install the program that provides "
+               f"'{exe}', or change the shortcut.")
+        add("warn", title, "\n".join(lines), fix)
     note = commands_note(counts)
     if problems:
         return "partial", note + "; " + unreadable(problems)
