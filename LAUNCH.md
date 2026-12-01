@@ -1,26 +1,36 @@
 # dotdoctor launch kit
 
-## The test
+## The test: a maintainer pilot
 
-Run for **3 weeks**. Build Pro only if we hit **either**:
+Run for **3 weeks** from the 0.2.0 release. The question: do the people who field Hyprland support questions (dotfiles, Omarchy setup and theme maintainers) have shortcut breakages worth solving, and does snapshot + compare help with them?
 
-- **50 waitlist signups**, or
-- **100 GitHub stars**
+Continue (and decide what, if anything, to charge for later) if we get **both**:
 
-Under 15 signups and under 30 stars after 3 weeks: the problem isn't painful enough. Try a different angle or idea (we still keep the content and audience).
+- **5 maintainers** who join the pilot or reply with interest, and
+- **10 real support cases** (from maintainers, users or issues) that we can describe and reproduce
+
+Under 2 maintainers and under 3 real cases after 3 weeks: the pain isn't in shortcut breakage. Look at the cases we did get before picking a new angle. (These targets are a first guess; adjust them before launch if they feel wrong.)
+
+Scope for this release: **no paid infrastructure and no new Pro features.** Local diagnostics and snapshot comparisons are free and stay free.
 
 Track every Sunday:
 
-| Week | Stars | Signups | Video views | Best-performing post |
-|------|-------|---------|-------------|----------------------|
-| 1    |       |         |             |                      |
-| 2    |       |         |             |                      |
-| 3    |       |         |             |                      |
+| Week | Stars | Maintainers interested | Real support cases | Best-performing post |
+|------|-------|------------------------|--------------------|----------------------|
+| 1    |       |                        |                    |                      |
+| 2    |       |                        |                    |                      |
+| 3    |       |                        |                    |                      |
+
+For each support case, record: what the user reported, the actual cause, whether `--compare` or the scan would have found it, and what's missing.
+
+### Existing commitment (don't break it)
+
+People who joined the **Pro waitlist** before the 0.2.0 release were promised Pro at **half price for life**. Honour that if a paid plan ever launches: their emails are in Formspree under `source = landing`. The offer is closed to new signups, and the landing page says so.
 
 ## One-time setup (≈1 hour, £0–£12)
 
 1. ✅ GitHub repo created: github.com/Deltaharsha/dotdoctor
-2. ✅ Waitlist form connected (Formspree xwloldvd). Signups appear in your Formspree dashboard.
+2. ✅ Form connected (Formspree xwloldvd). Pilot signups arrive with `source = maintainer-pilot` plus `project` and `support_case` fields; older Pro waitlist signups have `source = landing`.
 3. ✅ Landing page on GitHub Pages: deltaharsha.github.io/dotdoctor
 4. Optional: buy `dotdoctor.dev` (~£10/yr), then replace `DOMAIN` in `README.md`.
 
@@ -32,9 +42,9 @@ Record with OBS: terminal full screen, big font (18pt+). Cut in Kdenlive.
 |------|-----------|-----------------|
 | 0–3s | Pressing SUPER+E, the wrong app opens | "My keybind opened the wrong app. Again." |
 | 3–10s | Scrolling a huge bindings file | "Hyprland quietly runs *every* action bound to a key. One forgotten default and your shortcuts fight each other." |
-| 10–15s | Type `./dotdoctor.py --demo` | "So I built a doctor for my dotfiles." |
-| 15–40s | Output appears; zoom on each finding | "Keybinds doing 3 things. Shortcuts launching apps I uninstalled. Symlinks to a dotfiles repo I deleted last year." |
-| 40–52s | Add the `hl.unbind` line, rerun, all green | "One line, rerun, fixed." |
+| 10–15s | Type `./dotdoctor.py --compare before.json` | "Luckily I saved a snapshot of my shortcuts last week." |
+| 15–40s | Output appears; zoom on `2. Thunar ← added` and the `match:` line | "One action added to SUPER+E, and it shows me the line that probably added it." |
+| 40–52s | Delete that line, rerun `--compare`: "✔ No changes" | "Remove it, rerun, and it proves my shortcuts are back to how they were." |
 | 52–60s | GitHub link on screen | "It's free and open source. Link in bio. What should it check next?" |
 
 End with a question. Comments push the video to more people.
@@ -47,7 +57,7 @@ End with a question. Comments push the video to more people.
 2. Why it's hard: Lua configs, live vs written binds, false alarms
 3. Live build: the false-alarm fix story (13 warnings → 0 on a healthy setup)
 4. Running it on viewers' configs (ask for submissions in Video 1's comments)
-5. Pro waitlist and roadmap
+5. The maintainer pilot: "if you maintain dotfiles, bring me your support cases"
 
 ## Written posts (copy, tweak, post)
 
@@ -55,20 +65,21 @@ Space them out: one community per day, not all at once. Reply to every comment w
 
 ### r/hyprland and r/omarchy
 
-> **Title:** I made a tool that finds conflicting keybinds and broken configs in Hyprland (works with the new Lua configs)
+> **Title:** My Hyprland shortcut worked yesterday. I built a tool that shows exactly what changed (works with Lua configs and Omarchy)
 >
-> After my third "why does SUPER+E open the wrong thing" moment I wrote dotdoctor. It reads your *live* binds from hyprctl (so it works with Lua configs and Omarchy) and flags:
+> After my third "why does SUPER+E open two things now" moment I wrote dotdoctor. Save a snapshot of your *live* shortcuts while things work, and after a dotfiles change or update:
 >
-> - keys bound to 3+ actions (forgotten defaults)
-> - shortcuts that launch programs you don't have
-> - broken symlinks in ~/.config
-> - Hyprland config errors
+> - `--compare` shows which shortcuts gained, lost or reordered actions
+> - it points at the config line that probably defines the new action
+> - rerun after your fix and it proves you're back to the baseline
 >
-> Read-only, no dependencies, MIT. `./dotdoctor.py --demo` shows it on a broken example.
+> The plain scan also flags Hyprland config errors, shortcuts that launch programs you don't have, and broken symlinks, and it says clearly when a check couldn't run.
+>
+> Read-only, no dependencies, MIT, free. `./demo/shortcut-story.sh` runs the whole story in a sandbox.
+>
+> **If you maintain dotfiles or an Omarchy setup other people use:** I'm running a free pilot. Send me the shortcut breakages your users report, and I'll make dotdoctor handle them. [link]
 >
 > [GitHub link]
->
-> What should it check next? Waybar? Neovim? I'm taking requests.
 
 ### r/unixporn
 
@@ -82,9 +93,11 @@ Post a screenshot of your desktop with dotdoctor output in a terminal. Use the f
 
 ### X / Bluesky / Mastodon
 
-> My Hyprland config had a key doing 3 things at once and I had no idea.
+> My Hyprland shortcut started opening two apps and I had no idea why.
 >
-> Built a tiny doctor for dotfiles. Free, open source, one command. 🩺
+> Built a tiny doctor for dotfiles: snapshot your shortcuts, see exactly what changed, prove the fix. Free, open source, local. 🩺
+>
+> Maintain dotfiles other people use? I'm looking for real support cases.
 >
 > [30s screen recording] [link]
 
@@ -99,6 +112,7 @@ Post a screenshot of your desktop with dotdoctor output in a terminal. Use the f
 
 ## Rules
 
-- Never post your waitlist link without something useful next to it (the free tool, a fix tip).
+- Never post the pilot link without something useful next to it (the free tool, a fix tip).
+- Don't offer discounts or lifetime deals. There's nothing paid in this release.
 - Read every subreddit's self-promotion rules before posting.
 - Every bug report is content: "a viewer found a bug, here's the fix".

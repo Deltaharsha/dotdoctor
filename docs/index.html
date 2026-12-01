@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>dotdoctor — a checkup for your Linux desktop</title>
-<meta name="description" content="dotdoctor scans your Hyprland and dotfiles for conflicting keybindings, missing programs, broken symlinks and config errors — and tells you how to fix them.">
-<meta property="og:title" content="dotdoctor — a checkup for your Linux desktop">
-<meta property="og:description" content="Find conflicting keybinds, missing programs and broken configs in one command.">
+<title>dotdoctor — what changed in your Hyprland shortcuts?</title>
+<meta name="description" content="dotdoctor is a free, read-only checkup for Hyprland and Omarchy. Snapshot your live shortcuts, see exactly what changed, find the config line, and prove the fix.">
+<meta property="og:title" content="dotdoctor — what changed in your Hyprland shortcuts?">
+<meta property="og:description" content="Snapshot your live Hyprland shortcuts, see what changed, find the config line, and prove the fix. Free and local.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -49,17 +49,12 @@
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
   .card h3 { margin: 0 0 6px; font-size: 17px; }
   .card p { margin: 0; color: var(--muted); font-size: 15px; }
-  .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
-  .plan { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 26px; }
-  .plan.pro { border-color: var(--accent); }
-  .price { font-size: 34px; font-weight: 800; margin: 6px 0 14px; }
-  .price small { font-size: 15px; color: var(--muted); font-weight: 400; }
-  .plan ul { padding-left: 20px; margin: 0; color: var(--muted); }
-  .plan li { margin: 6px 0; }
   .tag { display: inline-block; font-size: 12px; font-weight: 600; color: var(--bg); background: var(--accent);
          border-radius: 99px; padding: 2px 10px; }
   form { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
-  input[type=email] { flex: 1 1 220px; padding: 13px 14px; border-radius: 10px; border: 1px solid var(--line);
+  form.stack { flex-direction: column; max-width: 640px; }
+  form.stack label { font-size: 15px; color: var(--muted); }
+  input[type=email], input[type=text], textarea { flex: 1 1 220px; padding: 13px 14px; border-radius: 10px; border: 1px solid var(--line);
                       background: var(--bg); color: var(--text); font: inherit; }
   button { padding: 13px 20px; border: 0; border-radius: 10px; background: var(--accent); color: #0b1a12;
            font: 600 16px Inter, sans-serif; cursor: pointer; }
@@ -76,87 +71,71 @@
 <div class="wrap">
   <nav>
     <div class="logo">🩺 dotdoctor</div>
-    <div><a href="#pro">Pro</a> &nbsp;·&nbsp; <a href="https://github.com/Deltaharsha/dotdoctor">GitHub</a></div>
+    <div><a href="#pilot">Maintainer pilot</a> &nbsp;·&nbsp; <a href="https://github.com/Deltaharsha/dotdoctor">GitHub</a></div>
   </nav>
 
   <header>
-    <h1>A checkup for your<br><em>Linux desktop.</em></h1>
-    <p class="lede">dotdoctor scans your Hyprland setup and dotfiles for keybinds that fight each other, shortcuts that launch programs you don't have, broken symlinks and config errors. Then it tells you exactly how to fix them.</p>
+    <h1>My shortcut worked yesterday.<br><em>What changed?</em></h1>
+    <p class="lede">dotdoctor reads the shortcuts Hyprland has actually registered, compares them with a baseline you saved, and points at the config line that probably defines the change. Then rerun it to prove the fix worked. It also flags config errors, shortcuts that launch missing programs, and broken symlinks.</p>
     <div class="install"><span>$</span> git clone https://github.com/Deltaharsha/dotdoctor &amp;&amp; ./dotdoctor/dotdoctor.py</div>
-    <p class="note">Free and open source. Works with Lua and classic Hyprland configs, including Omarchy.</p>
+    <p class="note">Free and open source. Read-only, runs locally, one Python file. Built and tested on Hyprland 0.56 with Omarchy's Lua config.</p>
   </header>
 
   <div class="term" aria-label="Example dotdoctor output">
-    <div class="bar"><i></i><i></i><i></i><span class="cap">example output · dotdoctor --demo</span></div>
-<pre><span class="b">🩺 dotdoctor</span><span class="d">  — scanning your desktop config...</span>
+    <div class="bar"><i></i><i></i><i></i><span class="cap">example · demo/shortcut-story.sh</span></div>
+<pre><span class="b">$ ./dotdoctor.py --snapshot before.json</span>        <span class="d"># while everything works</span>
+Saved 247 live bindings on 192 shortcuts to before.json (readable only by you).
 
-<span class="r">✖ ERROR</span>  <span class="b">Hyprland config error</span>
-<span class="d">  ~/.config/hypr/looknfeel.lua:14: attempt to index a nil value (global 'decoration')</span>
-<span class="g">  fix: </span>'decoration.something = ...' is old-style syntax. In Lua configs, options go inside hl.config():
-       hl.config({ decoration = { rounding = 8 } })
+<span class="d">  … you edit your dotfiles; SUPER + E now opens two apps …</span>
 
-<span class="y">▲ WARN </span>  <span class="b">SUPER + E fires 3 actions at once</span>
-<span class="d">  • Files (nautilus) — default
-  • Files (thunar) — yours
-  • Emoji picker — old config</span>
-<span class="g">  fix: </span>Fine if intentional. Otherwise add  hl.unbind("SUPER + E")  in ~/.config/hypr/bindings.lua before re-binding it.
+<span class="b">$ ./dotdoctor.py --compare before.json</span>
+<span class="y">~</span> <span class="b">SUPER + E</span>   1 action added
+    before: 1. File manager
+    now:    1. File manager
+            2. Thunar<span class="g">   ← added</span>
+<span class="d">               match: ~/.config/hypr/bindings.lua:3</span>
 
-<span class="y">▲ WARN </span>  <span class="b">SUPER + B runs 'firefox', which isn't installed</span>
-<span class="g">  fix: </span>Install the package that provides 'firefox', or unbind SUPER + B.
+1 shortcut changed since the snapshot.
 
-<span class="y">▲ WARN </span>  <span class="b">Broken symlink: ~/.config/nvim</span>
-<span class="d">  points to ~/old-dotfiles/nvim</span>
+<span class="d">  … you remove that line; Hyprland reloads …</span>
 
-<span class="d">  … 4 more findings</span>
-
-Scanned 16 keybindings, ~/.config.  <span class="r">1 error</span>, <span class="y">5 warnings</span>, 2 notes.</pre>
+<span class="b">$ ./dotdoctor.py --compare before.json</span>
+<span class="g">✔ No changes. All 247 live bindings match before.json.</span></pre>
   </div>
 
   <h2>What it checks</h2>
   <div class="grid">
-    <div class="card"><h3>⌨️ Keybind conflicts</h3><p>Reads your live binds from Hyprland, so it sees what's actually active, not what you think is.</p></div>
-    <div class="card"><h3>👻 Missing programs</h3><p>Shortcuts pointing at apps you uninstalled or never had.</p></div>
-    <div class="card"><h3>🔗 Broken symlinks</h3><p>Leftovers from an old dotfiles repo or a stow gone wrong.</p></div>
-    <div class="card"><h3>🧹 Config clutter</h3><p>Piles of .bak files and errors Hyprland is quietly logging.</p></div>
+    <div class="card"><h3>⌨️ What changed</h3><p>Snapshot your live shortcuts, then see exactly which actions were added, removed or reordered.</p></div>
+    <div class="card"><h3>📍 Where to look</h3><p>Candidate file and line for each action, with ambiguity shown honestly when several lines match.</p></div>
+    <div class="card"><h3>👻 Missing programs</h3><p>Active shortcuts that launch apps you don't have. Commands it can't interpret are left undecided, not guessed.</p></div>
+    <div class="card"><h3>🔗 Config hygiene</h3><p>Errors Hyprland is quietly logging, broken symlinks and piles of .bak files.</p></div>
+    <div class="card"><h3>✅ Honest coverage</h3><p>Every scan says which checks ran. A check that couldn't run is never reported as a pass.</p></div>
   </div>
 
-  <h2 id="pro">dotdoctor Pro <span class="tag">coming soon</span></h2>
-  <div class="plans">
-    <div class="plan">
-      <h3>Free</h3>
-      <div class="price">£0</div>
-      <ul>
-        <li>All checks, run locally</li>
-        <li>Clear fix suggestions</li>
-        <li>Open source, no account</li>
-      </ul>
-    </div>
-    <div class="plan pro">
-      <h3>Pro</h3>
-      <div class="price">£4 <small>/ month</small></div>
-      <ul>
-        <li><b>AI explain:</b> plain-English “why is this broken?”</li>
-        <li><b>One-command fixes</b> with automatic undo</li>
-        <li><b>Update guard:</b> warns before a package update breaks your config</li>
-        <li>Health checks across all your machines</li>
-      </ul>
-    </div>
+  <h2 id="pilot">Maintainer pilot <span class="tag">free</span></h2>
+  <p class="lede" style="font-size:17px">Do you maintain Hyprland dotfiles, an Omarchy setup or a theme that other people install? When an update breaks their shortcuts, the support questions land on you. We're looking for a few maintainers to try dotdoctor on real support cases with us.</p>
+  <div class="grid">
+    <div class="card"><h3>What you get</h3><p>Help turning "my shortcut stopped working" into a snapshot and comparison your users can run and send you. Fixes in dotdoctor for the syntax your setup uses.</p></div>
+    <div class="card"><h3>What we ask</h3><p>A short description of real support cases, or the breakages you see most. Nothing is shared publicly without your permission.</p></div>
+    <div class="card"><h3>What it costs</h3><p>Nothing. Local diagnostics and snapshot comparisons are free and will stay free. There's no paid plan in this release.</p></div>
   </div>
 
-  <h2>Join the Pro waitlist</h2>
-  <p class="lede" style="font-size:17px">Early waitlist members get Pro at <b>half price for life</b>.</p>
-  <form action="https://formspree.io/f/xwloldvd" method="POST">
-    <input type="email" name="email" placeholder="you@example.com" required aria-label="Email address">
-    <input type="hidden" name="source" value="landing">
-    <button type="submit">Get early access</button>
+  <form class="stack" action="https://formspree.io/f/xwloldvd" method="POST">
+    <label>Email <input type="email" name="email" placeholder="you@example.com" required></label>
+    <label>What do you maintain? <input type="text" name="project" placeholder="Link or name, e.g. github.com/you/hypr-dotfiles"></label>
+    <label>A recent support case (optional) <textarea name="support_case" rows="4" placeholder="What did the user report, and what turned out to be wrong?"></textarea></label>
+    <input type="hidden" name="source" value="maintainer-pilot">
+    <button type="submit">Join the maintainer pilot</button>
   </form>
-  <p class="note">One email when Pro launches. No spam, unsubscribe any time.</p>
+  <p class="note">We'll reply by email, and only about the pilot. Please don't paste snapshot files, private paths or hostnames: describe the case, and we'll ask before anything else is shared.</p>
+  <p class="note">Already on the Pro waitlist? The half-price-for-life offer you signed up for still stands if a paid plan ever launches. It isn't offered to new signups.</p>
 
   <h2>FAQ</h2>
   <div class="faq">
-    <details><summary>Does it change my files?</summary><p>No. The free version only reads your config and prints suggestions. Pro fixes are opt-in and always back up first.</p></details>
-    <details><summary>Which setups does it support?</summary><p>Hyprland today (including Omarchy's Lua config). Sway, i3, Waybar and Neovim checks are on the roadmap. Tell us what you want next when you join the waitlist.</p></details>
-    <details><summary>Does my config get uploaded anywhere?</summary><p>The free version runs 100% locally. Pro's AI explain only sends the specific finding you ask about, never your whole config.</p></details>
+    <details><summary>Does it change my files?</summary><p>No. dotdoctor only reads your config. The one exception is <code>--snapshot FILE</code>, which writes the new file you name and never replaces an existing one. Any future fix feature would be opt-in, previewed first and reversible.</p></details>
+    <details><summary>Which setups does it support?</summary><p>Hyprland today (including Omarchy's Lua config). Classic hyprlang configs are supported too, but have had less real-world testing. If you maintain a setup it gets wrong, the maintainer pilot is the fastest way to get it fixed.</p></details>
+    <details><summary>Is it free?</summary><p>Yes. Local diagnostics and snapshot comparisons are free and will stay free. The maintainer pilot is free too. Paid features are on hold until the pilot shows which problems people actually need help with.</p></details>
+    <details><summary>Does my config get uploaded anywhere?</summary><p>No. dotdoctor runs 100% locally and makes no network requests. Snapshots stay on your disk, readable only by you. The pilot form only sends what you type into it.</p></details>
   </div>
 
   <footer>Made by a Hyprland user, for Hyprland users. · <a href="https://github.com/Deltaharsha/dotdoctor">Star on GitHub</a></footer>
